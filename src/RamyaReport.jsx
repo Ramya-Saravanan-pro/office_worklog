@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 const API_URL = "https://office-worklog-backend.onrender.com";
 
@@ -8,8 +8,30 @@ function RamyaReport({ onBack, employeeEmail, employeeName = "Ramya" }) {
   const [logout, setLogout] = useState("6:30 PM");
 
   const [todayTasks, setTodayTasks] = useState([
-    { project: "LadyO", task: "", status: "Completed" },
+    { project: "LadyO", category: "shopify", task: "", selectedOptions: [] },
   ]);
+
+  const gmailPollRef = useRef(null);
+
+  const SHOPIFY_OPTIONS = [
+    "Product added / included", "Product excluded / removed",
+    "Product title or description updated", "Product size / colour variations updated",
+    "Product pricing updated", "Product images or videos updated",
+    "Inventory / stock updated", "Collections or categories updated",
+    "Combo / bundle products updated", "Product tags or metafields updated",
+    "Theme or layout customization", "Homepage, banner, or section changes",
+    "Navigation / menu changes", "Product page display changes",
+    "Colour swatches / variant image grouping", "Shopify app / extension settings",
+    "Discounts / offers updated", "SEO / meta details updated",
+    "Shipping / payment settings", "Other Shopify store changes",
+  ];
+
+  const VIDEO_OPTIONS = [
+    "Sabarigirivasa video", "Ladyo video", "Concept / script preparation",
+    "Scene-by-scene planning", "AI prompt preparation", "AI video generation",
+    "Product showcase video", "Editing / transitions", "Review / revisions",
+    "Final export / delivery",
+  ];
 
   const [tomorrowTasks, setTomorrowTasks] = useState([""]);
 
@@ -35,24 +57,46 @@ function RamyaReport({ onBack, employeeEmail, employeeName = "Ramya" }) {
     );
   };
 
+  const reportDate = new Date().toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+  const emailSubject = `WorkLog - ${reportDate} by Ramya S`;
+
+  const getTaskDescription = (item) => {
+    const selected = item.selectedOptions || [];
+    const optionText = selected.length
+      ? selected.map((option) => `- ${option}`).join("\n")
+      : "";
+
+    return [optionText, item.task.trim() ? `Details: ${item.task.trim()}` : ""]
+      .filter(Boolean)
+      .join("\n");
+  };
+
   const report = `Working Hours (Login | Logout): ${login} | ${logout}
 
 Today's Work
 
 ${todayTasks
-  .filter((item) => item.task.trim())
-  .map(
-    (item, index) =>
-      `${index + 1}. ${item.project} - ${item.task} (${item.status})`
-  )
-  .join("\n")}
+  .filter((item) => item.task.trim() || (item.selectedOptions || []).length)
+  .map((item, index) => {
+    const description = getTaskDescription(item);
+    return `${index + 1}. ${item.project || "Project"}\n   Work details:\n${description
+      .split("\n")
+      .map((line) => `   ${line}`)
+      .join("\n")}`;
+  })
+  .join("\n\n") || "No work details added"}
 
 Tomorrow's Tasks
 
 ${tomorrowTasks
   .filter((task) => task.trim())
   .map((task, index) => `${index + 1}. ${task}`)
-  .join("\n")}`;
+  .join("\n") || "No tasks added"}`;
 
   const copyReport = async () => {
     try {
@@ -70,26 +114,55 @@ ${tomorrowTasks
       });
 
       const data = await response.json();
-
       setGmailStatus(data);
+      return data;
     } catch {
       setGmailMessage("Unable to check Gmail connection.");
+      return null;
     }
   };
 
   useEffect(() => {
     checkGmailStatus();
 
-    const params = new URLSearchParams(window.location.search);
+    const handleWindowFocus = () => checkGmailStatus();
+    window.addEventListener("focus", handleWindowFocus);
 
-    if (params.get("gmailAuthorized") === "1") {
-      setGmailMessage("Gmail connected successfully.");
-      window.history.replaceState({}, "", window.location.pathname);
-    }
+    return () => {
+      window.removeEventListener("focus", handleWindowFocus);
+      if (gmailPollRef.current) window.clearInterval(gmailPollRef.current);
+    };
   }, []);
 
   const connectGmail = () => {
-    window.location.href = `${API_URL}/auth/google`;
+    const popup = window.open(
+      `${API_URL}/auth/google`,
+      "worklog-gmail-authorization",
+      "width=600,height=720,menubar=no,toolbar=no,location=yes,resizable=yes,scrollbars=yes"
+    );
+
+    if (!popup) {
+      setGmailMessage("Allow pop-ups for this website, then click Connect Gmail again.");
+      return;
+    }
+
+    setGmailMessage("Complete Gmail authorization in the pop-up window.");
+
+    if (gmailPollRef.current) window.clearInterval(gmailPollRef.current);
+
+    gmailPollRef.current = window.setInterval(async () => {
+      const data = await checkGmailStatus();
+
+      if (data?.connected) {
+        window.clearInterval(gmailPollRef.current);
+        gmailPollRef.current = null;
+        if (!popup.closed) popup.close();
+        setGmailMessage("Gmail connected successfully.");
+      } else if (popup.closed) {
+        window.clearInterval(gmailPollRef.current);
+        gmailPollRef.current = null;
+      }
+    }, 1500);
   };
 
   const sendReport = async () => {
@@ -115,6 +188,7 @@ ${tomorrowTasks
         credentials: "include",
         body: JSON.stringify({
           report,
+          subject: emailSubject,
           employeeName,
           employeeEmail,
         }),
@@ -215,8 +289,9 @@ ${tomorrowTasks
                       ...current,
                       {
                         project: "",
+                        category: "shopify",
                         task: "",
-                        status: "Completed",
+                        selectedOptions: [],
                       },
                     ])
                   }
@@ -265,10 +340,63 @@ ${tomorrowTasks
                       </label>
 
                       <label className="block">
-                        <span className={labelClass}>Work description</span>
+                        <span className={labelClass}>Work category</span>
+                        <select
+                          value={item.category || "shopify"}
+                          onChange={(e) => {
+                            updateTodayTask(index, "category", e.target.value);
+                            updateTodayTask(index, "selectedOptions", []);
+                          }}
+                          className={inputClass}
+                        >
+                          <option value="shopify">Shopify website / store updates</option>
+                          <option value="video">AI video creation</option>
+                          <option value="other">Other work</option>
+                        </select>
+                      </label>
+
+                      {(item.category || "shopify") !== "other" && (
+                        <div>
+                          <span className={labelClass}>
+                            {item.category === "video"
+                              ? "AI video activities — select all that apply"
+                              : "Common Shopify updates — select all that apply"}
+                          </span>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {(item.category === "video" ? VIDEO_OPTIONS : SHOPIFY_OPTIONS).map((option) => {
+                              const selected = (item.selectedOptions || []).includes(option);
+                              return (
+                                <button
+                                  key={option}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() => {
+                                    const current = item.selectedOptions || [];
+                                    const next = selected
+                                      ? current.filter((value) => value !== option)
+                                      : [...current, option];
+                                    updateTodayTask(index, "selectedOptions", next);
+                                  }}
+                                  className={`rounded-lg border px-3 py-2 text-left text-sm transition ${
+                                    selected
+                                      ? "border-blue-600 bg-blue-50 font-semibold text-blue-800"
+                                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                                  }`}
+                                >
+                                  {selected ? "✓ " : "+ "}
+                                  {option}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <label className="block">
+                        <span className={labelClass}>Add description / specific details</span>
                         <textarea
-                          rows={3}
-                          placeholder="Describe the work you completed"
+                          rows={4}
+                          placeholder="Example: Added new colour and size variants, updated product images, and checked how the variations display on the product page."
                           value={item.task}
                           onChange={(e) =>
                             updateTodayTask(index, "task", e.target.value)
@@ -276,44 +404,6 @@ ${tomorrowTasks
                           className={`${inputClass} resize-y`}
                         />
                       </label>
-
-                      <div className="flex flex-col items-center gap-3">
-                        <span className="text-center text-sm font-medium text-slate-700">
-                          Task status
-                        </span>
-
-                        <div className="flex flex-wrap justify-center gap-2">
-                          {["Completed", "In Progress", "Pending"].map((status) => {
-                            const isSelected = item.status === status;
-
-                            const statusStyles = {
-                              Completed: isSelected
-                                ? "border-green-600 bg-green-600 text-white"
-                                : "border-green-200 bg-white text-green-700 hover:bg-green-50",
-                              "In Progress": isSelected
-                                ? "border-blue-600 bg-blue-600 text-white"
-                                : "border-blue-200 bg-white text-blue-700 hover:bg-blue-50",
-                              Pending: isSelected
-                                ? "border-amber-500 bg-amber-500 text-white"
-                                : "border-amber-200 bg-white text-amber-700 hover:bg-amber-50",
-                            };
-
-                            return (
-                              <button
-                                key={status}
-                                type="button"
-                                aria-pressed={isSelected}
-                                onClick={() =>
-                                  updateTodayTask(index, "status", status)
-                                }
-                                className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${statusStyles[status]}`}
-                              >
-                                {status}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
                     </div>
                   </div>
                 ))}
@@ -395,9 +485,10 @@ ${tomorrowTasks
                 </div>
 
                 <div className="space-y-6 px-5 py-6 sm:px-7">
-                  <p className="text-sm leading-6 text-slate-700">
-                    Greetings ma'am/sir,
-                  </p>
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-xs font-medium text-slate-500">Subject</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-900">{emailSubject}</p>
+                  </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
@@ -415,18 +506,15 @@ ${tomorrowTasks
                       Today's Work
                     </h4>
                     <div className="mt-3 space-y-3">
-                      {todayTasks.filter((item) => item.task.trim()).length === 0 ? (
+                      {todayTasks.filter((item) => item.task.trim() || (item.selectedOptions || []).length).length === 0 ? (
                         <p className="rounded-md bg-slate-50 p-4 text-sm italic text-slate-400">
                           No tasks added
                         </p>
                       ) : (
-                        todayTasks.filter((item) => item.task.trim()).map((item, index) => (
+                        todayTasks.filter((item) => item.task.trim() || (item.selectedOptions || []).length).map((item, index) => (
                           <div key={index} className="rounded-md bg-slate-50 p-4">
                             <p className="text-sm font-bold text-slate-800">{item.project || "Project"}</p>
-                            <p className="mt-2 text-sm leading-5 text-slate-700">{item.task}</p>
-                            <p className="mt-2 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
-                              {item.status}
-                            </p>
+                            <p className="mt-2 whitespace-pre-line text-sm leading-5 text-slate-700">{getTaskDescription(item)}</p>
                           </div>
                         ))
                       )}
@@ -454,7 +542,7 @@ ${tomorrowTasks
 
                   <div className="border-t border-slate-200 pt-5 text-sm leading-6 text-slate-700">
                     <p>Thanks and regards,</p>
-                    <p className="mt-1 font-bold text-[#0B1B3A]">{employeeName}</p>
+                    <p className="mt-1 font-bold text-[#0B1B3A]">Ramya S</p>
                   </div>
                 </div>
               </div>
