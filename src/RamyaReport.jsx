@@ -1,7 +1,7 @@
 
 import { useState, useEffect } from "react";
 
-const API_URL = "http://localhost:5000";
+const API_URL = "https://office-worklog-backend.onrender.com";
 
 function RamyaReport({ onBack, employeeEmail, employeeName = "Ramya" }) {
   const [login, setLogin] = useState("10:00 AM");

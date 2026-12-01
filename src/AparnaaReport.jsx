@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 
-const API_URL = "http://localhost:5000";
+const API_URL = "https://office-worklog-backend.onrender.com";
 
 const brandTemplates = {
   CDR: {
@@ -19,7 +19,7 @@ const brandTemplates = {
     today: ["Reel posting"],
     tomorrow: ["Posting reels"],
   },
-  LadyO: {
+  Ladyo: {
     today: ["Posting", "Community engagement", "Managing DMs and comments"],
     tomorrow: ["Managing DMs and comments", "Coordination"],
   },
