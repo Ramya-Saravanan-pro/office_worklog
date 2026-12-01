@@ -13,6 +13,8 @@ require("dotenv").config({
 
 const app = express();
 
+app.set("trust proxy", 1);
+
 const TOKEN_FILE = path.join(__dirname, "gmail-tokens.json");
 
 const oauth2Client = new google.auth.OAuth2(
@@ -43,8 +45,9 @@ app.use(
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      secure: false,
-      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      sameSite:
+        process.env.NODE_ENV === "production" ? "none" : "lax",
       maxAge: 24 * 60 * 60 * 1000,
     },
   })
@@ -59,11 +62,16 @@ function readTokens() {
 }
 
 function saveTokens(tokens) {
-  fs.writeFileSync(
-    TOKEN_FILE,
-    JSON.stringify(tokens, null, 2)
-  );
+  fs.writeFileSync(TOKEN_FILE, JSON.stringify(tokens, null, 2));
 }
+
+app.get("/", (req, res) => {
+  res.send("WorkLog backend is running");
+});
+
+app.get("/health", (req, res) => {
+  res.json({ status: "ok" });
+});
 
 app.get("/auth/google", (req, res) => {
   const state = crypto.randomBytes(32).toString("hex");
@@ -100,9 +108,7 @@ app.get("/oauth2callback", async (req, res) => {
       return res.status(400).send("Invalid OAuth state.");
     }
 
-    const { tokens } = await oauth2Client.getToken(
-      req.query.code
-    );
+    const { tokens } = await oauth2Client.getToken(req.query.code);
 
     oauth2Client.setCredentials(tokens);
 
@@ -253,6 +259,8 @@ app.post("/api/send-report", async (req, res) => {
   }
 });
 
-app.listen(5000, () => {
-  console.log("Email server running on http://localhost:5000");
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`WorkLog backend running on port ${PORT}`);
 });
