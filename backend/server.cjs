@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const session = require("express-session");
@@ -63,6 +62,42 @@ function readTokens() {
 
 function saveTokens(tokens) {
   fs.writeFileSync(TOKEN_FILE, JSON.stringify(tokens, null, 2));
+}
+
+function sendOAuthPopupResult(res, connected) {
+  const frontendOrigin = process.env.FRONTEND_URL;
+
+  // Notify the WorkLog page that opened this OAuth popup, then close it.
+  // The fallback text is shown if the browser blocks window.close().
+  res
+    .status(200)
+    .type("html")
+    .send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WorkLog Gmail Authorization</title>
+</head>
+<body>
+  <p>${connected ? "Gmail connected successfully." : "Gmail authorization failed."}</p>
+  <p>You can close this window and return to WorkLog.</p>
+  <script>
+    (function () {
+      const result = {
+        type: "WORKLOG_GMAIL_AUTH_RESULT",
+        connected: ${connected ? "true" : "false"}
+      };
+
+      if (window.opener) {
+        window.opener.postMessage(result, ${JSON.stringify(frontendOrigin)});
+      }
+
+      window.close();
+    })();
+  </script>
+</body>
+</html>`);
 }
 
 app.get("/", (req, res) => {
@@ -145,9 +180,7 @@ app.get("/oauth2callback", async (req, res) => {
         return res.status(500).send("Unable to save Gmail session.");
       }
 
-      res.redirect(
-        `${process.env.FRONTEND_URL}/?gmailAuthorized=1`
-      );
+      sendOAuthPopupResult(res, true);
     });
   } catch (error) {
     console.error("OAuth callback error:", error.message);
@@ -165,7 +198,12 @@ app.get("/api/gmail/status", (req, res) => {
 
 app.post("/api/send-report", async (req, res) => {
   try {
-    const { report, employeeName, employeeEmail } = req.body;
+    const {
+      report,
+      subject: requestedSubject,
+      employeeName,
+      employeeEmail,
+    } = req.body;
 
     if (!report || !report.trim()) {
       return res.status(400).json({
@@ -224,7 +262,12 @@ app.post("/api/send-report", async (req, res) => {
       auth: userOAuthClient,
     });
 
-    const subject = `Daily Work Report - ${employeeName || "Employee"}`;
+    // Use the subject sent by the frontend. Strip CR/LF to prevent
+    // email-header injection. Keep a fallback for older frontend versions.
+    const subject =
+      typeof requestedSubject === "string" && requestedSubject.trim()
+        ? requestedSubject.replace(/[\r\n]+/g, " ").trim()
+        : `Daily Work Report - ${employeeName || "Employee"}`;
 
     const message = [
       `From: ${email}`,
