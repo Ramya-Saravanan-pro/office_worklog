@@ -1,0 +1,258 @@
+
+const express = require("express");
+const cors = require("cors");
+const session = require("express-session");
+const { google } = require("googleapis");
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+
+require("dotenv").config({
+  path: path.resolve(__dirname, "../.env"),
+});
+
+const app = express();
+
+const TOKEN_FILE = path.join(__dirname, "gmail-tokens.json");
+
+const oauth2Client = new google.auth.OAuth2(
+  process.env.GOOGLE_CLIENT_ID,
+  process.env.GOOGLE_CLIENT_SECRET,
+  process.env.GOOGLE_REDIRECT_URI
+);
+
+const SCOPES = [
+  "https://www.googleapis.com/auth/gmail.send",
+  "openid",
+  "email",
+];
+
+app.use(
+  cors({
+    origin: process.env.FRONTEND_URL,
+    credentials: true,
+  })
+);
+
+app.use(express.json());
+
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      secure: false,
+      sameSite: "lax",
+      maxAge: 24 * 60 * 60 * 1000,
+    },
+  })
+);
+
+function readTokens() {
+  if (!fs.existsSync(TOKEN_FILE)) {
+    return {};
+  }
+
+  return JSON.parse(fs.readFileSync(TOKEN_FILE, "utf8"));
+}
+
+function saveTokens(tokens) {
+  fs.writeFileSync(
+    TOKEN_FILE,
+    JSON.stringify(tokens, null, 2)
+  );
+}
+
+app.get("/auth/google", (req, res) => {
+  const state = crypto.randomBytes(32).toString("hex");
+
+  req.session.oauthState = state;
+
+  const authUrl = oauth2Client.generateAuthUrl({
+    access_type: "offline",
+    prompt: "consent",
+    scope: SCOPES,
+    state,
+  });
+
+  req.session.save((error) => {
+    if (error) {
+      return res.status(500).send("Unable to start Gmail authorization.");
+    }
+
+    res.redirect(authUrl);
+  });
+});
+
+app.get("/oauth2callback", async (req, res) => {
+  try {
+    if (req.query.error) {
+      return res.status(400).send("Gmail authorization was cancelled.");
+    }
+
+    if (
+      !req.query.code ||
+      !req.query.state ||
+      req.query.state !== req.session.oauthState
+    ) {
+      return res.status(400).send("Invalid OAuth state.");
+    }
+
+    const { tokens } = await oauth2Client.getToken(
+      req.query.code
+    );
+
+    oauth2Client.setCredentials(tokens);
+
+    const oauth2 = google.oauth2({
+      auth: oauth2Client,
+      version: "v2",
+    });
+
+    const userInfo = await oauth2.userinfo.get();
+
+    const email = userInfo.data.email?.toLowerCase();
+
+    if (!email || !userInfo.data.verified_email) {
+      return res.status(400).send("Unable to verify Gmail account.");
+    }
+
+    const tokenStore = readTokens();
+    const previousTokens = tokenStore[email] || {};
+
+    tokenStore[email] = {
+      ...previousTokens,
+      ...tokens,
+      refresh_token:
+        tokens.refresh_token || previousTokens.refresh_token,
+    };
+
+    saveTokens(tokenStore);
+
+    req.session.gmailEmail = email;
+    delete req.session.oauthState;
+
+    req.session.save((error) => {
+      if (error) {
+        return res.status(500).send("Unable to save Gmail session.");
+      }
+
+      res.redirect(
+        `${process.env.FRONTEND_URL}/?gmailAuthorized=1`
+      );
+    });
+  } catch (error) {
+    console.error("OAuth callback error:", error.message);
+
+    res.status(500).send("Gmail authorization failed.");
+  }
+});
+
+app.get("/api/gmail/status", (req, res) => {
+  res.json({
+    connected: Boolean(req.session.gmailEmail),
+    email: req.session.gmailEmail || null,
+  });
+});
+
+app.post("/api/send-report", async (req, res) => {
+  try {
+    const { report, employeeName, employeeEmail } = req.body;
+
+    if (!report || !report.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Report content is required.",
+      });
+    }
+
+    if (!employeeEmail) {
+      return res.status(400).json({
+        success: false,
+        message: "Employee email is required.",
+      });
+    }
+
+    const email = employeeEmail.toLowerCase();
+
+    if (req.session.gmailEmail !== email) {
+      return res.status(401).json({
+        success: false,
+        message: "Authorize your Gmail account before sending.",
+      });
+    }
+
+    const tokenStore = readTokens();
+    const userTokens = tokenStore[email];
+
+    if (!userTokens || !userTokens.refresh_token) {
+      return res.status(401).json({
+        success: false,
+        message: "Gmail authorization is missing. Connect Gmail again.",
+      });
+    }
+
+    const userOAuthClient = new google.auth.OAuth2(
+      process.env.GOOGLE_CLIENT_ID,
+      process.env.GOOGLE_CLIENT_SECRET,
+      process.env.GOOGLE_REDIRECT_URI
+    );
+
+    userOAuthClient.setCredentials(userTokens);
+
+    userOAuthClient.on("tokens", (newTokens) => {
+      const updatedStore = readTokens();
+
+      updatedStore[email] = {
+        ...updatedStore[email],
+        ...newTokens,
+      };
+
+      saveTokens(updatedStore);
+    });
+
+    const gmail = google.gmail({
+      version: "v1",
+      auth: userOAuthClient,
+    });
+
+    const subject = `Daily Work Report - ${employeeName || "Employee"}`;
+
+    const message = [
+      `From: ${email}`,
+      `To: ${process.env.REPORT_TO}`,
+      `Subject: ${subject}`,
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=UTF-8",
+      "",
+      report,
+    ].join("\r\n");
+
+    const raw = Buffer.from(message).toString("base64url");
+
+    await gmail.users.messages.send({
+      userId: "me",
+      requestBody: {
+        raw,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: "Report sent successfully.",
+    });
+  } catch (error) {
+    console.error("Send report error:", error.message);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to send report.",
+    });
+  }
+});
+
+app.listen(5000, () => {
+  console.log("Email server running on http://localhost:5000");
+});
