@@ -26,8 +26,6 @@ const SHOPIFY_OPTIONS = [
 ];
 
 const VIDEO_OPTIONS = [
-  "Sabarigirivasa video",
-  "Ladyo video",
   "Concept / script preparation",
   "Scene-by-scene planning",
   "AI prompt preparation",
@@ -36,6 +34,8 @@ const VIDEO_OPTIONS = [
   "Editing / transitions",
   "Review / revisions",
   "Final export / delivery",
+  "Sabarigirivasa video",
+  "Ladyo video",
 ];
 
 const SHOPIFY_PRESETS = {
@@ -62,8 +62,6 @@ const SHOPIFY_PRESETS = {
 };
 
 const VIDEO_PRESETS = {
-  "Sabarigirivasa video": "Worked on the Sabarigirivasa video by preparing or refining the visual sequence, animating the supplied visuals, and reviewing the generated output for consistency with the intended concept.",
-  "Ladyo video": "Worked on the LadyO promotional video, reviewed the product presentation, and refined the generated scenes to align with the campaign requirements.",
   "Concept / script preparation": "Developed the video concept and prepared the script or dialogue flow, keeping the product message, target audience, and intended visual style in mind.",
   "Scene-by-scene planning": "Planned the video sequence scene by scene, including the visual direction, subject placement, camera framing, and transitions required for the final output.",
   "AI prompt preparation": "Prepared and refined AI generation prompts with clear instructions for the subject, product details, camera movement, scene composition, and visual consistency.",
@@ -72,10 +70,13 @@ const VIDEO_PRESETS = {
   "Editing / transitions": "Edited the generated video scenes, adjusted the sequence and transitions, and refined the pacing to improve the overall presentation.",
   "Review / revisions": "Reviewed the generated video against the reference and requirements, identified areas that needed correction, and made or documented the required revisions.",
   "Final export / delivery": "Prepared the final video output, checked the exported file for visual and playback issues, and organized it for review or delivery.",
+  "Sabarigirivasa video": "Worked on the Sabarigirivasa video by preparing or refining the visual sequence, animating the supplied visuals, and reviewing the generated output for consistency with the intended concept.",
+  "Ladyo video": "Worked on the LadyO promotional video, reviewed the product presentation, and refined the generated scenes to align with the campaign requirements.",
+
 };
 
 const createTodayTask = () => ({
-  project: "LadyO",
+  project: "",
   category: "shopify",
   selectedOptions: [],
   optionDescriptions: {},
@@ -611,7 +612,7 @@ ${employeeName}`;
                         <label className="block">
                           <span className={labelClass}>Project / client</span>
                           <input
-                            placeholder="Example: LadyO"
+                            placeholder="Example:"
                             value={item.project}
                             onChange={(event) =>
                               updateTodayTask(index, "project", event.target.value)
