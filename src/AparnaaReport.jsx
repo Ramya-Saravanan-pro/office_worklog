@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 const API_URL = "https://office-worklog-backend.onrender.com";
 
@@ -54,6 +54,8 @@ function AparnaaReport({
   });
   const [gmailMessage, setGmailMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const gmailPopupRef = useRef(null);
+  const gmailPollRef = useRef(null);
 
   const toggleBrand = (brand) => {
     setSelectedBrands((current) =>
@@ -148,12 +150,80 @@ ${employeeName}`;
 
     if (params.get("gmailAuthorized") === "1") {
       setGmailMessage("Gmail connected successfully.");
+      checkGmailStatus();
       window.history.replaceState({}, "", window.location.pathname);
     }
+
+    return () => {
+      if (gmailPollRef.current) {
+        window.clearInterval(gmailPollRef.current);
+      }
+      if (gmailPopupRef.current && !gmailPopupRef.current.closed) {
+        gmailPopupRef.current.close();
+      }
+    };
   }, []);
 
   const connectGmail = () => {
-    window.location.href = `${API_URL}/auth/google`;
+    if (gmailPopupRef.current && !gmailPopupRef.current.closed) {
+      gmailPopupRef.current.focus();
+      return;
+    }
+
+    const popup = window.open(
+      "about:blank",
+      "gmailOAuth",
+      "width=600,height=700,left=200,top=100,resizable=yes,scrollbars=yes"
+    );
+
+    if (!popup) {
+      setGmailMessage("The sign-in popup was blocked. Allow popups for this website and try again.");
+      return;
+    }
+
+    gmailPopupRef.current = popup;
+    popup.location.href = `${API_URL}/auth/google`;
+    setGmailMessage("Complete Google authorization in the popup window.");
+
+    if (gmailPollRef.current) {
+      window.clearInterval(gmailPollRef.current);
+    }
+
+    let attempts = 0;
+    gmailPollRef.current = window.setInterval(async () => {
+      attempts += 1;
+
+      try {
+        const response = await fetch(`${API_URL}/api/gmail/status`, {
+          credentials: "include",
+        });
+        const data = await response.json();
+
+        if (data.connected) {
+          setGmailStatus(data);
+          setGmailMessage("Gmail connected successfully.");
+          if (gmailPopupRef.current && !gmailPopupRef.current.closed) {
+            gmailPopupRef.current.close();
+          }
+          window.clearInterval(gmailPollRef.current);
+          gmailPollRef.current = null;
+          return;
+        }
+      } catch {
+        setGmailMessage("Waiting for Google authorization to complete...");
+      }
+
+      if (!gmailPopupRef.current || gmailPopupRef.current.closed || attempts >= 120) {
+        window.clearInterval(gmailPollRef.current);
+        gmailPollRef.current = null;
+        if (attempts < 120) {
+          await checkGmailStatus();
+        }
+        if (!gmailStatus.connected) {
+          setGmailMessage("Google authorization window closed. If Gmail is not connected, try again.");
+        }
+      }
+    }, 2500);
   };
 
   const copyReport = async () => {
@@ -264,7 +334,7 @@ ${employeeName}`;
                 placeholder={placeholder}
                 className={inputClass}
               />
-              {brandTasks[brand][section].length > 1 && (
+              {(section === "tomorrow" || brandTasks[brand][section].length > 1) && (
                 <button
                   onClick={() => removeTask(brand, section, index)}
                   className="rounded-lg px-3 text-sm text-red-600 hover:bg-red-50"
