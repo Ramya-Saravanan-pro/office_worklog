@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import "./App.css";
 import Login from "./Login";
@@ -14,7 +15,7 @@ const employees = [
   },
   {
     id: 2,
-    name: "Ramya",
+    name: "Ramya S",
     role: "Full Stack Developer",
     email: "ramya.vattal@gmail.com",
     template: "Numbered tasks",
@@ -43,11 +44,13 @@ function getSavedEmployee() {
     if (!saved) return null;
 
     const parsed = JSON.parse(saved);
-    return employees.find(
-      (employee) =>
-        employee.id === parsed.id &&
-        employee.email.toLowerCase() === parsed.email?.toLowerCase()
-    ) || null;
+    return (
+      employees.find(
+        (employee) =>
+          employee.id === parsed.id &&
+          employee.email.toLowerCase() === parsed.email?.toLowerCase()
+      ) || null
+    );
   } catch {
     localStorage.removeItem(AUTH_STORAGE_KEY);
     return null;
@@ -133,7 +136,7 @@ function App() {
     );
   }
 
-  if (currentEmployee.name === "Ramya") {
+  if (currentEmployee.name === "Ramya S") {
     return (
       <RamyaReport
         onBack={handleLogout}
