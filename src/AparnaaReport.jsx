@@ -51,6 +51,7 @@ function AparnaaReport({
   employeeName = "Aparnaa A P",
 }) {
   const [selectedBrands, setSelectedBrands] = useState(["UMS"]);
+  const [expandedBrands, setExpandedBrands] = useState(["UMS"]);
   const [login, setLogin] = useState("10:00 AM");
   const [logout, setLogout] = useState("6:30 PM");
   const [brandTasks, setBrandTasks] = useState(createTaskState);
@@ -66,12 +67,23 @@ function AparnaaReport({
   const gmailPollRef = useRef(null);
 
   const toggleBrand = (brand) => {
-    setSelectedBrands((current) =>
-      current.includes(brand)
-        ? current.filter((item) => item !== brand)
-        : [...current, brand]
-    );
+    const isSelected = selectedBrands.includes(brand);
+
+    if (isSelected) {
+      setSelectedBrands((current) => current.filter((item) => item !== brand));
+      setExpandedBrands((current) => current.filter((item) => item !== brand));
+    } else {
+      setSelectedBrands((current) => [...current, brand]);
+      setExpandedBrands([brand]);
+    }
+
     setGmailMessage("");
+  };
+
+  const toggleBrandPanel = (brand) => {
+    setExpandedBrands((current) =>
+      current.includes(brand) ? [] : [brand]
+    );
   };
 
   const updateTask = (brand, section, index, field, value) => {
@@ -96,11 +108,15 @@ function AparnaaReport({
     }));
   };
 
+  const askToRemove = (title, message, onConfirm) => {
+    setConfirmAction({ title, message, onConfirm });
+  };
+
   const removeTask = (brand, section, index) => {
-    setConfirmAction({
-      title: "Remove this task?",
-      message: "This task and its description will be permanently removed and cannot be recovered.",
-      onConfirm: () => {
+    askToRemove(
+      "Remove this task?",
+      "This task and its description will be removed from the report. This cannot be undone.",
+      () => {
         setBrandTasks((current) => ({
           ...current,
           [brand]: {
@@ -109,27 +125,36 @@ function AparnaaReport({
           },
         }));
         setConfirmAction(null);
-      },
-    });
+      }
+    );
   };
 
   const removeDescription = (brand, section, index) => {
-    setConfirmAction({
-      title: "Remove this description?",
-      message: "This description will be permanently removed and cannot be recovered.",
-      onConfirm: () => {
-        updateTask(brand, section, index, "description", "");
-        updateTask(brand, section, index, "showDescription", false);
+    askToRemove(
+      "Remove this description?",
+      "The description will be removed from this task. This cannot be undone.",
+      () => {
+        setBrandTasks((current) => ({
+          ...current,
+          [brand]: {
+            ...current[brand],
+            [section]: current[brand][section].map((task, i) =>
+              i === index
+                ? { ...task, description: "", showDescription: false }
+                : task
+            ),
+          },
+        }));
         setConfirmAction(null);
-      },
-    });
+      }
+    );
   };
 
   const removeTomorrowSection = () => {
-    setConfirmAction({
-      title: "Remove tomorrow's tasks?",
-      message: "The entire “What do I have to do tomorrow?” section, including all tasks and descriptions, will be removed from this report. This cannot be recovered.",
-      onConfirm: () => {
+    askToRemove(
+      "Remove tomorrow's tasks?",
+      "The entire tomorrow section, including all brands, tasks and descriptions, will be removed from this report. This cannot be undone.",
+      () => {
         setShowTomorrowSection(false);
         setBrandTasks((current) =>
           Object.fromEntries(
@@ -140,8 +165,26 @@ function AparnaaReport({
           )
         );
         setConfirmAction(null);
-      },
-    });
+      }
+    );
+  };
+
+  const restoreTomorrowSection = () => {
+    setShowTomorrowSection(true);
+    setBrandTasks((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([brand, tasks]) => [
+          brand,
+          {
+            ...tasks,
+            tomorrow:
+              tasks.tomorrow.length > 0
+                ? tasks.tomorrow
+                : [createTask()],
+          },
+        ])
+      )
+    );
   };
 
   const cleanTasks = (brand, section) =>
@@ -357,33 +400,26 @@ ${employeeName}`;
   const inputClass =
     "w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm text-slate-800 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100";
 
-  const labelClass = "mb-2 block text-sm font-medium text-slate-700";
-
   const renderTaskSection = (brand, section, title, placeholder) => (
-    <section
-      key={`${brand}-${section}`}
-      className="rounded-xl border border-slate-200 bg-white p-5 md:p-7"
-    >
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold">
-          {title} · {brand}
-        </h2>
+    <section className="rounded-xl border border-slate-200 bg-white p-4 md:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-base font-bold text-slate-800">{title}</h3>
         <button
           type="button"
           onClick={() => addTask(brand, section)}
-          className="rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"
+          className="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-800 transition hover:bg-blue-50"
         >
-          Add task
+          + Add task
         </button>
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         {brandTasks[brand][section].map((task, index) => (
           <div
             key={`${brand}-${section}-${index}`}
-            className="rounded-lg border border-slate-200 bg-slate-50 p-4"
+            className="rounded-lg border border-slate-200 bg-slate-50 p-3"
           >
-            <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="mb-2 flex items-center justify-between gap-3">
               <label
                 htmlFor={`${section}-${brand}-${index}`}
                 className="text-sm font-semibold text-slate-700"
@@ -392,10 +428,12 @@ ${employeeName}`;
               </label>
               <button
                 type="button"
+                title="Remove task"
+                aria-label={`Remove task ${index + 1}`}
                 onClick={() => removeTask(brand, section, index)}
-                className="rounded-md px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+                className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 transition hover:bg-slate-200 hover:text-slate-800"
               >
-                Remove task
+                Remove
               </button>
             </div>
 
@@ -411,17 +449,17 @@ ${employeeName}`;
 
             {task.showDescription ? (
               <div className="mt-3">
-                <div className="mb-2 flex items-center justify-between gap-3">
+                <div className="mb-1 flex items-center justify-between gap-3">
                   <label
                     htmlFor={`description-${section}-${brand}-${index}`}
-                    className="text-sm font-medium text-slate-600"
+                    className="text-xs font-medium text-slate-600"
                   >
                     Description
                   </label>
                   <button
                     type="button"
                     onClick={() => removeDescription(brand, section, index)}
-                    className="rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                    className="rounded px-2 py-1 text-xs text-slate-500 transition hover:bg-slate-200 hover:text-slate-800"
                   >
                     Remove description
                   </button>
@@ -432,7 +470,7 @@ ${employeeName}`;
                   onChange={(e) =>
                     updateTask(brand, section, index, "description", e.target.value)
                   }
-                  placeholder="Add task details..."
+                  placeholder="Add a short description (optional)"
                   rows={2}
                   className={`${inputClass} resize-y`}
                 />
@@ -443,7 +481,7 @@ ${employeeName}`;
                 onClick={() =>
                   updateTask(brand, section, index, "showDescription", true)
                 }
-                className="mt-3 text-sm font-medium text-blue-700 hover:underline"
+                className="mt-2 text-xs font-medium text-blue-700 hover:underline"
               >
                 + Add description
               </button>
@@ -474,8 +512,8 @@ ${employeeName}`;
         </button>
       </header>
 
-      <main className="w-full px-5 py-8 md:px-8">
-        <div className="mb-8">
+      <main className="w-full px-4 py-6 md:px-8 md:py-8">
+        <div className="mb-6">
           <p className="mb-2 text-xs font-bold tracking-widest text-blue-800">
             EMPLOYEE REPORT
           </p>
@@ -488,10 +526,20 @@ ${employeeName}`;
         </div>
 
         <div className="grid w-full grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(350px,1fr)]">
-          <div className="space-y-6">
-            <section className="rounded-xl border border-slate-200 bg-white p-5 md:p-7">
-              <h2 className="mb-5 text-center text-lg font-bold">Select Brands</h2>
-              <div className="flex flex-wrap justify-center gap-3">
+          <div className="min-w-0 space-y-5">
+            <section className="sticky top-0 z-30 rounded-xl border border-slate-200 bg-white/95 p-4 shadow-sm backdrop-blur">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">Brands</h2>
+                  <p className="text-xs text-slate-500">
+                    Add or remove brands here anytime
+                  </p>
+                </div>
+                <span className="text-xs font-medium text-slate-500">
+                  {selectedBrands.length} selected
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
                 {brandNames.map((brand) => {
                   const isSelected = selectedBrands.includes(brand);
 
@@ -501,27 +549,27 @@ ${employeeName}`;
                       type="button"
                       onClick={() => toggleBrand(brand)}
                       aria-pressed={isSelected}
-                      className={`rounded-full border px-5 py-2.5 text-sm font-semibold transition ${
+                      className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
                         isSelected
-                          ? "border-[#0B1B3A] bg-[#0B1B3A] text-white shadow-sm"
+                          ? "border-[#0B1B3A] bg-[#0B1B3A] text-white"
                           : "border-slate-300 bg-white text-slate-700 hover:border-blue-400 hover:bg-blue-50"
                       }`}
                     >
+                      {isSelected ? "✓ " : "+ "}
                       {brand}
                     </button>
                   );
                 })}
               </div>
-              <p className="mt-4 text-center text-xs text-slate-500">
-                Select one or more brands. Task fields will appear for each selected brand.
-              </p>
             </section>
 
-            <section className="rounded-xl border border-slate-200 bg-white p-5 md:p-7">
-              <h2 className="mb-5 text-lg font-bold">Working Hours</h2>
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 md:p-6">
+              <h2 className="mb-4 text-lg font-bold">Working Hours</h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label>
-                  <span className={labelClass}>Login</span>
+                  <span className="mb-2 block text-sm font-medium text-slate-700">
+                    Login
+                  </span>
                   <input
                     value={login}
                     onChange={(e) => setLogin(e.target.value)}
@@ -529,7 +577,9 @@ ${employeeName}`;
                   />
                 </label>
                 <label>
-                  <span className={labelClass}>Logout</span>
+                  <span className="mb-2 block text-sm font-medium text-slate-700">
+                    Logout
+                  </span>
                   <input
                     value={logout}
                     onChange={(e) => setLogout(e.target.value)}
@@ -540,36 +590,103 @@ ${employeeName}`;
             </section>
 
             {selectedBrands.length === 0 ? (
-              <section className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
-                Select at least one brand to add report tasks.
+              <section className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
+                <p className="font-semibold text-slate-700">No brands selected</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Select a brand above to start adding tasks.
+                </p>
               </section>
             ) : (
-              selectedBrands.flatMap((brand) => [
-                renderTaskSection(brand, "today", "Today's Work", "Enter today's work"),
-                ...(showTomorrowSection
-                  ? [
-                      renderTaskSection(
-                        brand,
-                        "tomorrow",
-                        "Tomorrow's Tasks",
-                        "Enter tomorrow's task"
-                      ),
-                    ]
-                  : []),
-              ])
-            )}
+              <div className="space-y-3">
+                {selectedBrands.map((brand) => {
+                  const isExpanded = expandedBrands.includes(brand);
+                  const todayCount = cleanTasks(brand, "today").length;
+                  const tomorrowCount = showTomorrowSection
+                    ? cleanTasks(brand, "tomorrow").length
+                    : 0;
 
-            {showTomorrowSection && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={removeTomorrowSection}
-                  className="rounded-lg border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-50"
-                >
-                  Remove “What do I have to do tomorrow?” section
-                </button>
+                  return (
+                    <section
+                      key={brand}
+                      className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleBrandPanel(brand)}
+                        aria-expanded={isExpanded}
+                        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <h2 className="text-lg font-bold text-[#0B1B3A]">
+                            {brand}
+                          </h2>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {todayCount} today's tasks
+                            {showTomorrowSection
+                              ? ` · ${tomorrowCount} tomorrow's tasks`
+                              : ""}
+                          </p>
+                        </div>
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+                          {isExpanded ? "−" : "+"}
+                        </span>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="space-y-4 border-t border-slate-200 bg-slate-50/60 p-4 md:p-5">
+                          {renderTaskSection(
+                            brand,
+                            "today",
+                            "Today's Work",
+                            "Enter today's work"
+                          )}
+                          {showTomorrowSection && (
+                            <div className="space-y-2">
+                              {renderTaskSection(
+                                brand,
+                                "tomorrow",
+                                "Tomorrow's Tasks",
+                                "Enter tomorrow's task"
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
               </div>
             )}
+
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+              {showTomorrowSection ? (
+                <>
+                  <p className="text-sm text-slate-600">
+                    No plans for tomorrow? You can hide that section.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={removeTomorrowSection}
+                    className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    Hide tomorrow's section
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-slate-600">
+                    Tomorrow's section is hidden from this report.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={restoreTomorrowSection}
+                    className="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-800 transition hover:bg-blue-50"
+                  >
+                    + Restore tomorrow's section
+                  </button>
+                </>
+              )}
+            </section>
           </div>
 
           <aside className="overflow-hidden rounded-xl border border-slate-200 bg-white xl:sticky xl:top-6">
@@ -751,7 +868,7 @@ ${employeeName}`;
 
       {confirmAction && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
           role="presentation"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
@@ -765,29 +882,29 @@ ${employeeName}`;
             aria-labelledby="confirm-title"
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
           >
-            <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-red-100 text-xl text-red-600">
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-lg text-amber-700">
               !
             </div>
-            <h2 id="confirm-title" className="text-xl font-bold text-slate-900">
+            <h2 id="confirm-title" className="text-lg font-bold text-slate-900">
               {confirmAction.title}
             </h2>
-            <p className="mt-3 text-sm leading-6 text-slate-600">
+            <p className="mt-2 text-sm leading-6 text-slate-600">
               {confirmAction.message}
             </p>
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setConfirmAction(null)}
-                className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={confirmAction.onConfirm}
-                className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+                className="rounded-lg bg-[#0B1B3A] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
               >
-                Remove permanently
+                Yes, remove
               </button>
             </div>
           </div>
