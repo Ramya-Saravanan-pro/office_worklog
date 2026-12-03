@@ -1,3 +1,4 @@
+
 const express = require("express");
 const cors = require("cors");
 const session = require("express-session");
@@ -14,7 +15,18 @@ const app = express();
 
 app.set("trust proxy", 1);
 
-const TOKEN_FILE = path.join(__dirname, "gmail-tokens.json");
+const TOKEN_FILE =
+  process.env.GMAIL_TOKEN_FILE ||
+  path.join(__dirname, "gmail-tokens.json");
+
+const ALLOWED_EMPLOYEE_EMAILS = new Set(
+  [
+    "aparnaa.vattal@gmail.com",
+    "ramya.vattal@gmail.com",
+    "SWETHA_EMAIL@gmail.com",
+    "MANOJ_EMAIL@gmail.com",
+  ].map((email) => email.toLowerCase())
+);
 
 const oauth2Client = new google.auth.OAuth2(
   process.env.GOOGLE_CLIENT_ID,
@@ -45,30 +57,27 @@ app.use(
     cookie: {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      sameSite:
-        process.env.NODE_ENV === "production" ? "none" : "lax",
-      maxAge: 24 * 60 * 60 * 1000,
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      maxAge: 15 * 60 * 1000,
     },
   })
 );
 
 function readTokens() {
-  if (!fs.existsSync(TOKEN_FILE)) {
-    return {};
-  }
-
+  if (!fs.existsSync(TOKEN_FILE)) return {};
   return JSON.parse(fs.readFileSync(TOKEN_FILE, "utf8"));
 }
 
 function saveTokens(tokens) {
-  fs.writeFileSync(TOKEN_FILE, JSON.stringify(tokens, null, 2));
+  fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true });
+  fs.writeFileSync(TOKEN_FILE, JSON.stringify(tokens, null, 2), {
+    mode: 0o600,
+  });
 }
 
 function sendOAuthPopupResult(res, connected) {
   const frontendOrigin = process.env.FRONTEND_URL;
 
-  // Notify the WorkLog page that opened this OAuth popup, then close it.
-  // The fallback text is shown if the browser blocks window.close().
   res
     .status(200)
     .type("html")
@@ -88,11 +97,9 @@ function sendOAuthPopupResult(res, connected) {
         type: "WORKLOG_GMAIL_AUTH_RESULT",
         connected: ${connected ? "true" : "false"}
       };
-
       if (window.opener) {
         window.opener.postMessage(result, ${JSON.stringify(frontendOrigin)});
       }
-
       window.close();
     })();
   </script>
@@ -110,7 +117,6 @@ app.get("/health", (req, res) => {
 
 app.get("/auth/google", (req, res) => {
   const state = crypto.randomBytes(32).toString("hex");
-
   req.session.oauthState = state;
 
   const authUrl = oauth2Client.generateAuthUrl({
@@ -124,7 +130,6 @@ app.get("/auth/google", (req, res) => {
     if (error) {
       return res.status(500).send("Unable to start Gmail authorization.");
     }
-
     res.redirect(authUrl);
   });
 });
@@ -144,7 +149,6 @@ app.get("/oauth2callback", async (req, res) => {
     }
 
     const { tokens } = await oauth2Client.getToken(req.query.code);
-
     oauth2Client.setCredentials(tokens);
 
     const oauth2 = google.oauth2({
@@ -153,11 +157,14 @@ app.get("/oauth2callback", async (req, res) => {
     });
 
     const userInfo = await oauth2.userinfo.get();
-
     const email = userInfo.data.email?.toLowerCase();
 
     if (!email || !userInfo.data.verified_email) {
       return res.status(400).send("Unable to verify Gmail account.");
+    }
+
+    if (!ALLOWED_EMPLOYEE_EMAILS.has(email)) {
+      return res.status(403).send("This Gmail account is not authorized for WorkLog.");
     }
 
     const tokenStore = readTokens();
@@ -166,33 +173,39 @@ app.get("/oauth2callback", async (req, res) => {
     tokenStore[email] = {
       ...previousTokens,
       ...tokens,
-      refresh_token:
-        tokens.refresh_token || previousTokens.refresh_token,
+      refresh_token: tokens.refresh_token || previousTokens.refresh_token,
+      connected_at: previousTokens.connected_at || new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     };
 
     saveTokens(tokenStore);
-
-    req.session.gmailEmail = email;
     delete req.session.oauthState;
 
     req.session.save((error) => {
       if (error) {
-        return res.status(500).send("Unable to save Gmail session.");
+        return res.status(500).send("Unable to complete Gmail authorization.");
       }
-
       sendOAuthPopupResult(res, true);
     });
   } catch (error) {
     console.error("OAuth callback error:", error.message);
-
     res.status(500).send("Gmail authorization failed.");
   }
 });
 
 app.get("/api/gmail/status", (req, res) => {
+  const email = String(req.query.email || "").trim().toLowerCase();
+
+  if (!ALLOWED_EMPLOYEE_EMAILS.has(email)) {
+    return res.status(400).json({ connected: false, email: null });
+  }
+
+  const tokens = readTokens()[email];
+  const connected = Boolean(tokens && tokens.refresh_token);
+
   res.json({
-    connected: Boolean(req.session.gmailEmail),
-    email: req.session.gmailEmail || null,
+    connected,
+    email: connected ? email : null,
   });
 });
 
@@ -212,24 +225,16 @@ app.post("/api/send-report", async (req, res) => {
       });
     }
 
-    if (!employeeEmail) {
-      return res.status(400).json({
+    const email = String(employeeEmail || "").trim().toLowerCase();
+
+    if (!ALLOWED_EMPLOYEE_EMAILS.has(email)) {
+      return res.status(403).json({
         success: false,
-        message: "Employee email is required.",
+        message: "This employee account is not authorized.",
       });
     }
 
-    const email = employeeEmail.toLowerCase();
-
-    if (req.session.gmailEmail !== email) {
-      return res.status(401).json({
-        success: false,
-        message: "Authorize your Gmail account before sending.",
-      });
-    }
-
-    const tokenStore = readTokens();
-    const userTokens = tokenStore[email];
+    const userTokens = readTokens()[email];
 
     if (!userTokens || !userTokens.refresh_token) {
       return res.status(401).json({
@@ -248,12 +253,13 @@ app.post("/api/send-report", async (req, res) => {
 
     userOAuthClient.on("tokens", (newTokens) => {
       const updatedStore = readTokens();
-
       updatedStore[email] = {
         ...updatedStore[email],
         ...newTokens,
+        refresh_token:
+          newTokens.refresh_token || updatedStore[email].refresh_token,
+        updated_at: new Date().toISOString(),
       };
-
       saveTokens(updatedStore);
     });
 
@@ -262,8 +268,6 @@ app.post("/api/send-report", async (req, res) => {
       auth: userOAuthClient,
     });
 
-    // Use the subject sent by the frontend. Strip CR/LF to prevent
-    // email-header injection. Keep a fallback for older frontend versions.
     const subject =
       typeof requestedSubject === "string" && requestedSubject.trim()
         ? requestedSubject.replace(/[\r\n]+/g, " ").trim()
@@ -283,9 +287,7 @@ app.post("/api/send-report", async (req, res) => {
 
     await gmail.users.messages.send({
       userId: "me",
-      requestBody: {
-        raw,
-      },
+      requestBody: { raw },
     });
 
     res.json({
@@ -297,7 +299,7 @@ app.post("/api/send-report", async (req, res) => {
 
     res.status(500).json({
       success: false,
-      message: "Unable to send report.",
+      message: "Unable to send report. Gmail may need to be reconnected.",
     });
   }
 });

@@ -304,9 +304,10 @@ ${employeeName}`;
 
   const checkGmailStatus = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/gmail/status`, {
-        credentials: "include",
-      });
+      const response = await fetch(
+        `${API_URL}/api/gmail/status?email=${encodeURIComponent(employeeEmail || "")}`,
+        { credentials: "include" }
+      );
       const data = await response.json();
       setGmailStatus(data);
       return data;
