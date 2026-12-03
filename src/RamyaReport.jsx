@@ -86,6 +86,7 @@ function RamyaReport({ onBack, employeeEmail, employeeName = "Ramya" }) {
   const [login, setLogin] = useState("10:00 AM");
   const [logout, setLogout] = useState("6:30 PM");
   const [todayTasks, setTodayTasks] = useState([createTodayTask()]);
+  const [expandedTodayTasks, setExpandedTodayTasks] = useState([0]);
   const [tomorrowTasks, setTomorrowTasks] = useState([""]);
   const [showTomorrowSection, setShowTomorrowSection] = useState(true);
   const [optionSearch, setOptionSearch] = useState({});
@@ -114,7 +115,23 @@ function RamyaReport({ onBack, employeeEmail, employeeName = "Ramya" }) {
   };
 
   const addTodayTask = () => {
-    setTodayTasks((current) => [...current, createTodayTask()]);
+    setTodayTasks((current) => {
+      const nextIndex = current.length;
+      setExpandedTodayTasks([nextIndex]);
+      return [...current, createTodayTask()];
+    });
+  };
+
+  const toggleTodayTaskCard = (index) => {
+    setExpandedTodayTasks((current) =>
+      current.includes(index)
+        ? current.filter((item) => item !== index)
+        : [...current, index]
+    );
+  };
+
+  const collapseTodayTask = (index) => {
+    setExpandedTodayTasks((current) => current.filter((item) => item !== index));
   };
 
   const askToRemove = (title, message, onConfirm) => {
@@ -127,6 +144,9 @@ function RamyaReport({ onBack, employeeEmail, employeeName = "Ramya" }) {
       "This work item, its selected activities and edited descriptions will be removed from the report. This cannot be undone.",
       () => {
         setTodayTasks((current) => current.filter((_, i) => i !== index));
+        setExpandedTodayTasks((current) =>
+          current.filter((item) => item !== index).map((item) => item > index ? item - 1 : item)
+        );
         setConfirmAction(null);
       }
     );
@@ -422,7 +442,7 @@ ${employeeName}`;
           className={`${inputClass} mb-3`}
         />
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid max-h-48 grid-cols-1 gap-2 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 sm:grid-cols-2">
           {filtered.map((option) => {
             const isSelected = selected.includes(option);
             return (
@@ -431,7 +451,7 @@ ${employeeName}`;
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => toggleActivity(index, option, category)}
-                className={`rounded-full border px-3 py-2 text-left text-xs font-medium transition sm:text-sm ${
+                className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium leading-snug transition ${
                   isSelected
                     ? "border-[#0B1B3A] bg-[#0B1B3A] text-white"
                     : "border-slate-300 bg-white text-slate-700 hover:border-blue-400 hover:bg-blue-50"
@@ -539,36 +559,54 @@ ${employeeName}`;
                       : [];
                   const selected = item.selectedOptions || [];
                   const descriptionCount = selected.filter(
-                    (option) =>
-                      (item.optionDescriptions || {})[option]?.trim()
+                    (option) => (item.optionDescriptions || {})[option]?.trim()
                   ).length;
+                  const isExpanded = expandedTodayTasks.includes(index);
+                  const selectedSummary = selected.length
+                    ? `${selected.length} activities selected`
+                    : item.category === "other" && item.task.trim()
+                    ? "Work details added"
+                    : "No activities selected";
 
                   return (
                     <article
                       key={index}
-                      className="rounded-xl border border-slate-200 bg-white p-4 md:p-5"
+                      className="overflow-hidden rounded-xl border border-slate-200 bg-white"
                     >
-                      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                            Work item {index + 1}
-                          </p>
-                          <p className="mt-1 font-semibold text-slate-900">
-                            {item.project.trim() || "New project"}
-                          </p>
-                        </div>
+                      <div className="flex items-center gap-3 bg-slate-50 px-4 py-3 md:px-5">
+                        <button
+                          type="button"
+                          onClick={() => toggleTodayTaskCard(index)}
+                          aria-expanded={isExpanded}
+                          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                              Work item {index + 1}
+                            </p>
+                            <p className="mt-1 truncate font-semibold text-slate-900">
+                              {item.project.trim() || "New project"}
+                            </p>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {item.category === "video" ? "AI video creation" : item.category === "other" ? "Other work" : "Shopify updates"} · {selectedSummary}
+                            </p>
+                          </div>
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-lg text-slate-600">
+                            {isExpanded ? "−" : "+"}
+                          </span>
+                        </button>
                         {todayTasks.length > 1 && (
                           <button
                             type="button"
                             onClick={() => removeTodayTask(index)}
-                            className="rounded-lg px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                            className="shrink-0 rounded-lg px-2 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-200 hover:text-slate-800"
                           >
-                            Remove item
+                            Remove
                           </button>
                         )}
                       </div>
 
-                      <div className="space-y-4">
+                      {isExpanded && <div className="space-y-4 border-t border-slate-200 p-4 md:p-5">
                         <label className="block">
                           <span className={labelClass}>Project / client</span>
                           <input
@@ -649,7 +687,7 @@ ${employeeName}`;
                                   </button>
                                 </div>
                                 <textarea
-                                  rows={3}
+                                  rows={2}
                                   value={(item.optionDescriptions || {})[option] || ""}
                                   onChange={(event) =>
                                     updateActivityDescription(
@@ -679,7 +717,16 @@ ${employeeName}`;
                             />
                           </label>
                         )}
-                      </div>
+                        <div className="flex justify-end border-t border-slate-100 pt-3">
+                          <button
+                            type="button"
+                            onClick={() => collapseTodayTask(index)}
+                            className="rounded-lg bg-[#0B1B3A] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+                          >
+                            Done · Collapse
+                          </button>
+                        </div>
+                      </div>}
                     </article>
                   );
                 })}
