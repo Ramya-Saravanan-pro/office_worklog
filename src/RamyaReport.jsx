@@ -82,7 +82,7 @@ const createTodayTask = () => ({
   task: "",
 });
 
-function RamyaReport({ onBack, employeeEmail, employeeName = "Ramya" }) {
+function RamyaReport({ onBack, employeeEmail, employeeName = "Ramya S" }) {
   const [login, setLogin] = useState("10:00 AM");
   const [logout, setLogout] = useState("6:30 PM");
   const [todayTasks, setTodayTasks] = useState([createTodayTask()]);
