@@ -47,9 +47,12 @@ function createTaskState() {
 
 function AparnaaReport({
   onBack,
-  employeeEmail,
+  employeeEmail = "aparnaa.vattal@gmail.com",
   employeeName = "Aparnaa A P",
 }) {
+  const normalizedEmployeeEmail = String(
+    employeeEmail || "aparnaa.vattal@gmail.com"
+  ).trim().toLowerCase();
   const [selectedBrands, setSelectedBrands] = useState(["UMS"]);
   const [expandedBrands, setExpandedBrands] = useState(["UMS"]);
   const [login, setLogin] = useState("10:00 AM");
@@ -233,102 +236,164 @@ Thanks and regards,
 ${employeeName}`;
 
   const checkGmailStatus = async () => {
+    if (!normalizedEmployeeEmail) {
+      setGmailStatus({ connected: false, email: null });
+      return null;
+    }
+
     try {
-      const response = await fetch(`${API_URL}/api/gmail/status`, {
-        credentials: "include",
-      });
+      const response = await fetch(
+        `${API_URL}/api/gmail/status?email=${encodeURIComponent(normalizedEmployeeEmail)}`,
+        {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Unable to verify Gmail connection.");
+      }
+
       const data = await response.json();
-      setGmailStatus(data);
-      return data;
-    } catch {
-      setGmailMessage("Unable to check Gmail connection.");
+      const isConnected =
+        data.connected === true &&
+        String(data.email || "").trim().toLowerCase() === normalizedEmployeeEmail;
+
+      const status = {
+        connected: isConnected,
+        email: isConnected ? normalizedEmployeeEmail : null,
+      };
+
+      setGmailStatus(status);
+      return status;
+    } catch (error) {
+      setGmailMessage(error.message || "Unable to check Gmail connection.");
       return null;
     }
   };
 
   useEffect(() => {
-    checkGmailStatus();
+    let active = true;
 
-    const params = new URLSearchParams(window.location.search);
+    const refreshStatus = async () => {
+      if (active) {
+        await checkGmailStatus();
+      }
+    };
 
-    if (params.get("gmailAuthorized") === "1") {
-      setGmailMessage("Gmail connected successfully.");
-      checkGmailStatus();
-      window.history.replaceState({}, "", window.location.pathname);
-    }
+    const handleWindowFocus = () => {
+      refreshStatus();
+    };
+
+    const handleGmailMessage = (event) => {
+      if (event.origin !== new URL(API_URL).origin) return;
+      if (event.data?.type !== "WORKLOG_GMAIL_AUTH_RESULT") return;
+
+      if (event.data.connected) {
+        setGmailMessage("Gmail authorization completed. Verifying connection...");
+        refreshStatus();
+      } else {
+        setGmailMessage("Gmail authorization failed. Please try again.");
+      }
+    };
+
+    refreshStatus();
+    window.addEventListener("focus", handleWindowFocus);
+    window.addEventListener("message", handleGmailMessage);
 
     return () => {
+      active = false;
+      window.removeEventListener("focus", handleWindowFocus);
+      window.removeEventListener("message", handleGmailMessage);
+
       if (gmailPollRef.current) {
         window.clearInterval(gmailPollRef.current);
+        gmailPollRef.current = null;
       }
+
       if (gmailPopupRef.current && !gmailPopupRef.current.closed) {
         gmailPopupRef.current.close();
       }
+
+      gmailPopupRef.current = null;
     };
-  }, []);
+  }, [normalizedEmployeeEmail]);
 
   const connectGmail = () => {
+    if (!normalizedEmployeeEmail) {
+      setGmailMessage("Aparnaa's employee email is missing.");
+      return;
+    }
+
     if (gmailPopupRef.current && !gmailPopupRef.current.closed) {
       gmailPopupRef.current.focus();
       return;
     }
 
+    if (gmailPollRef.current) {
+      window.clearInterval(gmailPollRef.current);
+      gmailPollRef.current = null;
+    }
+
     const popup = window.open(
-      "about:blank",
+      `${API_URL}/auth/google`,
       "gmailOAuth",
-      "width=600,height=700,left=200,top=100,resizable=yes,scrollbars=yes"
+      "width=600,height=720,menubar=no,toolbar=no,location=yes,resizable=yes,scrollbars=yes"
     );
 
     if (!popup) {
-      setGmailMessage("The sign-in popup was blocked. Allow popups for this website and try again.");
+      setGmailMessage("Allow pop-ups for this website, then click Connect Gmail again.");
       return;
     }
 
     gmailPopupRef.current = popup;
-    popup.location.href = `${API_URL}/auth/google`;
-    setGmailMessage("Complete Google authorization in the popup window.");
-
-    if (gmailPollRef.current) {
-      window.clearInterval(gmailPollRef.current);
-    }
+    setGmailMessage("Complete Google authorization in the pop-up window.");
 
     let attempts = 0;
+    let checking = false;
+
     gmailPollRef.current = window.setInterval(async () => {
+      if (checking) return;
+
+      checking = true;
       attempts += 1;
 
       try {
-        const response = await fetch(`${API_URL}/api/gmail/status`, {
-          credentials: "include",
-        });
-        const data = await response.json();
+        const data = await checkGmailStatus();
 
-        if (data.connected) {
-          setGmailStatus(data);
-          setGmailMessage("Gmail connected successfully.");
+        if (data?.connected) {
+          window.clearInterval(gmailPollRef.current);
+          gmailPollRef.current = null;
+
           if (gmailPopupRef.current && !gmailPopupRef.current.closed) {
             gmailPopupRef.current.close();
           }
-          window.clearInterval(gmailPollRef.current);
-          gmailPollRef.current = null;
+
+          gmailPopupRef.current = null;
+          setGmailMessage("Gmail connected successfully.");
           return;
         }
-      } catch {
-        setGmailMessage("Waiting for Google authorization to complete...");
-      }
 
-      if (!gmailPopupRef.current || gmailPopupRef.current.closed || attempts >= 120) {
-        window.clearInterval(gmailPollRef.current);
-        gmailPollRef.current = null;
-        if (attempts < 120) {
-          const data = await checkGmailStatus();
-          if (!data?.connected) {
-            setGmailMessage("Google authorization window closed. If Gmail is not connected, try again.");
-          }
-        } else {
+        if (gmailPopupRef.current?.closed) {
+          window.clearInterval(gmailPollRef.current);
+          gmailPollRef.current = null;
+          gmailPopupRef.current = null;
+          setGmailMessage(
+            "Google authorization window closed. If Gmail is not connected, please try again."
+          );
+          return;
+        }
+
+        if (attempts >= 120) {
+          window.clearInterval(gmailPollRef.current);
+          gmailPollRef.current = null;
           setGmailMessage("Google authorization timed out. Please try again.");
         }
+      } finally {
+        checking = false;
       }
-    }, 2500);
+    }, 1500);
   };
 
   const copyReport = async () => {
@@ -346,7 +411,7 @@ ${employeeName}`;
       return;
     }
 
-    if (!employeeEmail) {
+    if (!normalizedEmployeeEmail) {
       setGmailMessage("Employee email is missing.");
       return;
     }
@@ -356,7 +421,7 @@ ${employeeName}`;
       return;
     }
 
-    if (gmailStatus.email?.toLowerCase() !== employeeEmail.toLowerCase()) {
+    if (gmailStatus.email?.toLowerCase() !== normalizedEmployeeEmail) {
       setGmailMessage("Connected Gmail does not match Aparnaa's employee email. Please reconnect.");
       return;
     }
@@ -374,7 +439,7 @@ ${employeeName}`;
         body: JSON.stringify({
           report,
           employeeName,
-          employeeEmail,
+          employeeEmail: normalizedEmployeeEmail,
           selectedBrands,
           login,
           logout,
