@@ -54,6 +54,8 @@ function AparnaaReport({
     employeeEmail || "aparnaa.vattal@gmail.com"
   ).trim().toLowerCase();
   const [selectedBrands, setSelectedBrands] = useState(["UMS"]);
+  const [trelloEnabled, setTrelloEnabled] = useState(true);
+  const [trelloText, setTrelloText] = useState("Managed the Trello board");
   const [expandedBrands, setExpandedBrands] = useState(["UMS"]);
   const [login, setLogin] = useState("10:00 AM");
   const [logout, setLogout] = useState("6:30 PM");
@@ -215,6 +217,10 @@ ${selectedBrands
       : "- No tasks added"}`;
   })
   .join("\n\n")}${
+    trelloEnabled && trelloText.trim()
+      ? `\n\nTrello:\n- ${trelloText.trim()}`
+      : ""
+  }${
     showTomorrowSection
       ? `\n\nWhat do I have to do tomorrow?\n\n${selectedBrands
           .map((brand) => {
@@ -445,6 +451,8 @@ ${employeeName}`;
           logout,
           brandTasks,
           showTomorrowSection,
+          trelloEnabled,
+          trelloText,
         }),
       });
 
@@ -626,6 +634,35 @@ ${employeeName}`;
                   );
                 })}
               </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTrelloEnabled((current) => !current)}
+                  aria-pressed={trelloEnabled}
+                  className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
+                    trelloEnabled
+                      ? "border-[#0B1B3A] bg-[#0B1B3A] text-white"
+                      : "border-slate-300 bg-white text-slate-700 hover:border-blue-400 hover:bg-blue-50"
+                  }`}
+                >
+                  {trelloEnabled ? "✓ " : "+ "}Trello
+                </button>
+              </div>
+              {trelloEnabled && (
+                <div className="mt-3">
+                  <label htmlFor="trello-work" className="mb-1 block text-xs font-semibold text-slate-600">
+                    Trello work
+                  </label>
+                  <textarea
+                    id="trello-work"
+                    value={trelloText}
+                    onChange={(e) => setTrelloText(e.target.value)}
+                    rows={2}
+                    placeholder="Enter Trello work"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm text-slate-800 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
+              )}
             </section>
 
             <section className="rounded-xl border border-slate-200 bg-white p-5 md:p-6">
@@ -787,6 +824,13 @@ ${employeeName}`;
                       <p className="mt-1 text-sm font-semibold text-slate-900">{logout}</p>
                     </div>
                   </div>
+
+                  {trelloEnabled && trelloText.trim() && (
+                    <div className="rounded-md bg-slate-50 p-4">
+                      <p className="text-sm font-bold text-slate-800">Trello</p>
+                      <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-700">{trelloText}</p>
+                    </div>
+                  )}
 
                   <div>
                     <h4 className="border-l-4 border-[#F5B921] pl-3 text-base font-bold text-[#0B1B3A]">
