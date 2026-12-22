@@ -750,18 +750,6 @@ ${employeeName}`;
                     <h4 className="border-l-4 border-[#F5B921] pl-3 text-base font-bold text-[#0B1B3A]">
                       Works done today
                     </h4>
-                    {showMeeting && meetingDetails.trim() && (
-                      <div className="mt-3 rounded-md bg-slate-50 p-4">
-                        <p className="text-sm font-bold text-slate-800">Meeting</p>
-                        <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-slate-700">{meetingDetails}</p>
-                      </div>
-                    )}
-                    {showOtherActivities && otherActivities.trim() && (
-                      <div className="mt-3 rounded-md bg-slate-50 p-4">
-                        <p className="text-sm font-bold text-slate-800">Other Activities</p>
-                        <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-slate-700">{otherActivities}</p>
-                      </div>
-                    )}
                     {selectedBrands.length === 0 ? (
                       <p className="mt-3 text-sm italic text-slate-400">
                         Select a brand to preview tasks.
@@ -796,6 +784,18 @@ ${employeeName}`;
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+                    {showMeeting && meetingDetails.trim() && (
+                      <div className="mt-3 rounded-md bg-slate-50 p-4">
+                        <p className="text-sm font-bold text-slate-800">Meeting</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-slate-700">{meetingDetails}</p>
+                      </div>
+                    )}
+                    {showOtherActivities && otherActivities.trim() && (
+                      <div className="mt-3 rounded-md bg-slate-50 p-4">
+                        <p className="text-sm font-bold text-slate-800">Other Activities</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-slate-700">{otherActivities}</p>
                       </div>
                     )}
                   </div>
