@@ -3,25 +3,14 @@ import { useState, useEffect, useRef } from "react";
 const API_URL = "https://office-worklog-backend.onrender.com";
 
 const brandTemplates = {
-  CDR: {
-    today: [""],
-    tomorrow: [""],
-  },
-  AHA: {
-    today: ["Posting", "Plans", "Scheduling"],
-    tomorrow: ["Scheduling"],
-  },
   UMS: {
     today: ["Plans", "Posting", "Lyric video coordination"],
-    tomorrow: ["Scheduling", "Playboy ideas", "Playboy Varun video checking"],
   },
   SSC: {
     today: ["Reel posting"],
-    tomorrow: ["Posting reels"],
   },
   Ladyo: {
     today: ["Posting", "Community engagement", "Managing DMs and comments"],
-    tomorrow: ["Managing DMs and comments", "Coordination"],
   },
 };
 
@@ -39,7 +28,6 @@ function createTaskState() {
       brand,
       {
         today: brandTemplates[brand].today.map((task) => createTask(task)),
-        tomorrow: brandTemplates[brand].tomorrow.map((task) => createTask(task)),
       },
     ])
   );
@@ -54,12 +42,14 @@ function AparnaaReport({
     employeeEmail || "aparnaa.vattal@gmail.com"
   ).trim().toLowerCase();
   const [selectedBrands, setSelectedBrands] = useState(["UMS"]);
-  const [additionalTodayWork, setAdditionalTodayWork] = useState("Managed the Trello board");
+  const [showMeeting, setShowMeeting] = useState(false);
+  const [meetingDetails, setMeetingDetails] = useState("");
+  const [showOtherActivities, setShowOtherActivities] = useState(false);
+  const [otherActivities, setOtherActivities] = useState("");
   const [expandedBrands, setExpandedBrands] = useState(["UMS"]);
   const [login, setLogin] = useState("10:00 AM");
   const [logout, setLogout] = useState("6:30 PM");
   const [brandTasks, setBrandTasks] = useState(createTaskState);
-  const [showTomorrowSection, setShowTomorrowSection] = useState(true);
   const [gmailStatus, setGmailStatus] = useState({
     connected: false,
     email: null,
@@ -154,43 +144,6 @@ function AparnaaReport({
     );
   };
 
-  const removeTomorrowSection = () => {
-    askToRemove(
-      "Remove tomorrow's tasks?",
-      "The entire tomorrow section, including all brands, tasks and descriptions, will be removed from this report. This cannot be undone.",
-      () => {
-        setShowTomorrowSection(false);
-        setBrandTasks((current) =>
-          Object.fromEntries(
-            Object.entries(current).map(([brand, tasks]) => [
-              brand,
-              { ...tasks, tomorrow: [] },
-            ])
-          )
-        );
-        setConfirmAction(null);
-      }
-    );
-  };
-
-  const restoreTomorrowSection = () => {
-    setShowTomorrowSection(true);
-    setBrandTasks((current) =>
-      Object.fromEntries(
-        Object.entries(current).map(([brand, tasks]) => [
-          brand,
-          {
-            ...tasks,
-            tomorrow:
-              tasks.tomorrow.length > 0
-                ? tasks.tomorrow
-                : [createTask()],
-          },
-        ])
-      )
-    );
-  };
-
   const cleanTasks = (brand, section) =>
     brandTasks[brand][section].filter(
       (task) => task.title.trim() || task.description.trim()
@@ -216,24 +169,12 @@ ${selectedBrands
       : "- No tasks added"}`;
   })
   .join("\n\n")}${
-    additionalTodayWork.trim()
-      ? `\n\n- ${additionalTodayWork.trim()}`
+    showMeeting && meetingDetails.trim()
+      ? `\n\nMeeting:\n- ${meetingDetails.trim()}`
       : ""
   }${
-    showTomorrowSection
-      ? `\n\nWhat do I have to do tomorrow?\n\n${selectedBrands
-          .map((brand) => {
-            const tasks = cleanTasks(brand, "tomorrow");
-            return `With ${brand}:\n${tasks.length
-              ? tasks
-                  .map(
-                    (task) =>
-                      `- ${task.title || "Task"}${task.description.trim() ? `\n  Description: ${task.description.trim()}` : ""}`
-                  )
-                  .join("\n")
-              : "- No tasks added"}`;
-          })
-          .join("\n\n")}`
+    showOtherActivities && otherActivities.trim()
+      ? `\n\nOther Activities:\n- ${otherActivities.trim()}`
       : ""
   }
 
@@ -449,8 +390,10 @@ ${employeeName}`;
           login,
           logout,
           brandTasks,
-          showTomorrowSection,
-          additionalTodayWork,
+          showMeeting,
+          meetingDetails,
+          showOtherActivities,
+          otherActivities,
         }),
       });
 
@@ -632,18 +575,58 @@ ${employeeName}`;
                   );
                 })}
               </div>
-              <div className="mt-3">
-                <label htmlFor="additional-today-work" className="mb-1 block text-xs font-semibold text-slate-600">
-                  Additional work done today
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 p-3">
+                  <span className="text-sm font-semibold text-slate-700">Meeting</span>
+                  <input
+                    type="checkbox"
+                    checked={showMeeting}
+                    onChange={(e) => setShowMeeting(e.target.checked)}
+                    className="h-4 w-4 accent-blue-900"
+                  />
                 </label>
-                <input
-                  id="additional-today-work"
-                  value={additionalTodayWork}
-                  onChange={(e) => setAdditionalTodayWork(e.target.value)}
-                  placeholder="Enter additional work done today"
-                  className={inputClass}
-                />
+                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 p-3">
+                  <span className="text-sm font-semibold text-slate-700">Other Activities</span>
+                  <input
+                    type="checkbox"
+                    checked={showOtherActivities}
+                    onChange={(e) => setShowOtherActivities(e.target.checked)}
+                    className="h-4 w-4 accent-blue-900"
+                  />
+                </label>
               </div>
+
+              {showMeeting && (
+                <div className="mt-3">
+                  <label htmlFor="meeting-details" className="mb-1 block text-xs font-semibold text-slate-600">
+                    Meeting details
+                  </label>
+                  <textarea
+                    id="meeting-details"
+                    value={meetingDetails}
+                    onChange={(e) => setMeetingDetails(e.target.value)}
+                    placeholder="Enter meeting details"
+                    rows={2}
+                    className={`${inputClass} resize-y`}
+                  />
+                </div>
+              )}
+
+              {showOtherActivities && (
+                <div className="mt-3">
+                  <label htmlFor="other-activities" className="mb-1 block text-xs font-semibold text-slate-600">
+                    Other activities
+                  </label>
+                  <textarea
+                    id="other-activities"
+                    value={otherActivities}
+                    onChange={(e) => setOtherActivities(e.target.value)}
+                    placeholder="Enter other activities"
+                    rows={2}
+                    className={`${inputClass} resize-y`}
+                  />
+                </div>
+              )}
             </section>
 
             <section className="rounded-xl border border-slate-200 bg-white p-5 md:p-6">
@@ -684,9 +667,6 @@ ${employeeName}`;
                 {selectedBrands.map((brand) => {
                   const isExpanded = expandedBrands.includes(brand);
                   const todayCount = cleanTasks(brand, "today").length;
-                  const tomorrowCount = showTomorrowSection
-                    ? cleanTasks(brand, "tomorrow").length
-                    : 0;
 
                   return (
                     <section
@@ -705,9 +685,6 @@ ${employeeName}`;
                           </h2>
                           <p className="mt-1 text-xs text-slate-500">
                             {todayCount} today's tasks
-                            {showTomorrowSection
-                              ? ` · ${tomorrowCount} tomorrow's tasks`
-                              : ""}
                           </p>
                         </div>
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600">
@@ -723,16 +700,7 @@ ${employeeName}`;
                             "Today's Work",
                             "Enter today's work"
                           )}
-                          {showTomorrowSection && (
-                            <div className="space-y-2">
-                              {renderTaskSection(
-                                brand,
-                                "tomorrow",
-                                "Tomorrow's Tasks",
-                                "Enter tomorrow's task"
-                              )}
-                            </div>
-                          )}
+
                         </div>
                       )}
                     </section>
@@ -741,35 +709,7 @@ ${employeeName}`;
               </div>
             )}
 
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-              {showTomorrowSection ? (
-                <>
-                  <p className="text-sm text-slate-600">
-                    No plans for tomorrow? You can hide that section.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={removeTomorrowSection}
-                    className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                  >
-                    Hide tomorrow's section
-                  </button>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm text-slate-600">
-                    Tomorrow's section is hidden from this report.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={restoreTomorrowSection}
-                    className="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-800 transition hover:bg-blue-50"
-                  >
-                    + Restore tomorrow's section
-                  </button>
-                </>
-              )}
-            </section>
+
           </div>
 
           <aside className="overflow-hidden rounded-xl border border-slate-200 bg-white xl:sticky xl:top-6">
@@ -810,9 +750,16 @@ ${employeeName}`;
                     <h4 className="border-l-4 border-[#F5B921] pl-3 text-base font-bold text-[#0B1B3A]">
                       Works done today
                     </h4>
-                    {additionalTodayWork.trim() && (
+                    {showMeeting && meetingDetails.trim() && (
                       <div className="mt-3 rounded-md bg-slate-50 p-4">
-                        <p className="text-sm leading-5 text-slate-700">• {additionalTodayWork}</p>
+                        <p className="text-sm font-bold text-slate-800">Meeting</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-slate-700">{meetingDetails}</p>
+                      </div>
+                    )}
+                    {showOtherActivities && otherActivities.trim() && (
+                      <div className="mt-3 rounded-md bg-slate-50 p-4">
+                        <p className="text-sm font-bold text-slate-800">Other Activities</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-slate-700">{otherActivities}</p>
                       </div>
                     )}
                     {selectedBrands.length === 0 ? (
@@ -853,49 +800,7 @@ ${employeeName}`;
                     )}
                   </div>
 
-                  {showTomorrowSection && (
-                    <div>
-                      <h4 className="border-l-4 border-[#F5B921] pl-3 text-base font-bold text-[#0B1B3A]">
-                        What do I have to do tomorrow?
-                      </h4>
-                      {selectedBrands.length === 0 ? (
-                        <p className="mt-3 text-sm italic text-slate-400">
-                          Select a brand to preview tasks.
-                        </p>
-                      ) : (
-                        <div className="mt-3 space-y-3">
-                          {selectedBrands.map((brand) => {
-                            const tasks = cleanTasks(brand, "tomorrow");
 
-                            return (
-                              <div key={brand} className="rounded-md bg-slate-50 p-4">
-                                <p className="text-sm font-bold text-slate-800">With {brand}</p>
-                                {tasks.length > 0 ? (
-                                  <ul className="mt-2 space-y-3">
-                                    {tasks.map((task, index) => (
-                                      <li key={index} className="text-sm leading-5 text-slate-700">
-                                        <div className="flex gap-2">
-                                          <span className="font-bold text-blue-800">•</span>
-                                          <span className="font-medium">{task.title || "Task"}</span>
-                                        </div>
-                                        {task.description.trim() && (
-                                          <p className="ml-4 mt-1 whitespace-pre-wrap text-slate-500">
-                                            {task.description}
-                                          </p>
-                                        )}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                ) : (
-                                  <p className="mt-2 text-sm italic text-slate-400">No tasks added</p>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
 
                   <div className="border-t border-slate-200 pt-5 text-sm leading-6 text-slate-700">
                     <p>Thanks and regards,</p>
